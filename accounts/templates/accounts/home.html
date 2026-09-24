@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Home – ELMS{% endblock %}
+{% block content %}
+<h1>Welcome, {{ user.get_full_name|default:user.username }}</h1>
+{% if employee %}
+  <p>Employee code: {{ employee.employee_code }} &middot; Department: {{ employee.department }}</p>
+{% else %}
+  <p>No employee profile is linked to this account.</p>
+{% endif %}
+<p>Roles: {{ groups|join:", " }}</p>
+<ul>
+  {% if employee %}<li><a href="{% url 'leaverequests:list' %}">My leave requests</a></li>{% endif %}
+  {% if is_manager %}<li>Manager approvals — coming in later stories</li>{% endif %}
+  {% if is_hr %}<li>HR balance adjustments and reports — coming in later stories</li>{% endif %}
+  {% if is_sysadmin %}<li><a href="{% url 'admin:index' %}">Administration (Django Admin)</a></li>{% endif %}
+</ul>
+{% endblock %}
