@@ -106,6 +106,8 @@ flowchart TD
 | AD-15 | **Reject requests that consume zero working days, and requests spanning two leave years** | A weekend-only request would deduct nothing while occupying the overlap space; a request crossing 31 December cannot be charged to one leave year, and BR-019 confines Version 1 to a single leave year. Both are enforcement of existing rules, not new scope. Surfaced in §14 for confirmation. | Permitting either (produces a request with no cost, or a balance charged to the wrong year) |
 | AD-16 | **Seven functional modules realised as nine Django apps** (seven functional plus `core` and `audit` for cross-cutting concerns) | Matches the governance target of seven modules; `core` and `audit` are the two cross-cutting concerns the governance document already names separately, not additional modules. | Collapsing cross-cutting code into the functional apps (duplication); more apps (needless fragmentation) |
 | AD-17 | **Manager authority derives from the hierarchy, not from group membership.** `MANAGER` group membership gates navigation only; the right to decide a specific request requires `request.employee.manager == actor.employee` | FR-048 is an object-level rule. Deriving authority from the hierarchy makes the `MANAGER` group and the reporting structure incapable of contradicting each other on any actual decision. | Group membership as the authority (a manager with no reports could act; a manager not in the group could not) |
+| AD-18 | **(C-DR-01)** Balance initialisation (FR-021) is triggered by an overridden `ExtendedUserAdmin.save_formset` (for Employee created via the User inline) and `EmployeeAdmin.save_model` (for Employee created directly), both calling `balances.services.initialise_balances`, rather than a `post_save` signal | Both admin hooks have `request.user` available, so the `INITIAL` movement's `acting_user` (FR-025) is the administrator who performed the creation. A signal handler has no request context and would have to invent a system actor. This is the "narrow, sanctioned" `administration → balances` call the §4.2 Admin exception already anticipated in the module graph (§5.3); §4.2's claim that the Admin exception "touches none of the balance... logic" is corrected by this entry — the Administration module triggers balance initialisation but still never writes `LeaveBalance` directly. | `post_save` signal on `Employee` (loses actor context) |
+| AD-19 | **(C-DR-02)** `balances.services.adjust_balance(employee, leave_type, leave_year, field, new_value, actor, note)` dispatches to `adjust_entitlement` or `adjust_consumed` by `field`. AD-10's `CHECK (consumed_days <= entitlement_days)` bounds **both**: an entitlement reduction below the current `consumed_days` is rejected by the same constraint that bounds an over-large consumption | FR-024 requires HR to correct either value, not consumed days only. Reusing AD-10 for the entitlement path means one invariant governs the row regardless of which field changed, instead of two constraints that could drift apart. Each call produces exactly one `ADJUST` movement; for an entitlement change, `balance_before`/`balance_after` hold the entitlement value (not `consumed_days`), noted in the movement's `note`. | A second, entitlement-specific `CHECK`; a new movement-type value per field |
 
 ---
 
@@ -172,7 +174,7 @@ Dependencies point inward and never cycle: **Presentation → Application → Do
 
 The **Domain layer imports nothing from Django.** This is the load-bearing rule of the whole design: it is what makes the three highest-risk calculations unit-testable without a database, which §9 and the governance success criteria both require. A reviewer can verify compliance mechanically — no file under `core/domain/` may contain the string `django`.
 
-Django Admin is the single sanctioned exception to the layering: it talks to models directly, which is the whole point of adopting it (AD-12). This is safe because the Administration module performs reference-data maintenance only and touches none of the balance or request-lifecycle logic. Admin classes for `LeaveRequest` and `LeaveBalance` are therefore registered **read-only** (§8.5).
+Django Admin is the single sanctioned exception to the layering: it talks to models directly, which is the whole point of adopting it (AD-12). This is safe because the Administration module performs reference-data maintenance and, for the one case AD-18 specifies (triggering FR-021 balance initialisation via `balances.services.initialise_balances` on Employee creation), calls into `balances`' own service layer rather than writing `LeaveBalance` itself — it still never writes the balance or request-lifecycle tables directly. Admin classes for `LeaveRequest` and `LeaveBalance` are therefore registered **read-only** (§8.5).
 
 ### 4.3 Where business rules live
 
@@ -474,7 +476,7 @@ stateDiagram-v2
 - **Type affinity.** SQLite stores `INTEGER` with dynamic typing; the `CHECK` constraints in §6.4 are what actually enforce the integer-balance invariant (A-09, C-14), not the declared type.
 - **Dates.** SQLite has no native date type; Django stores dates as ISO-8601 text. All date arithmetic therefore happens in Python (§7.2), never in SQL.
 - **Limited `ALTER TABLE`.** Django's SQLite backend rebuilds tables to alter constraints. Schema changes are cheap now and costly once demonstration data exists, so the `CHECK` constraints above are defined in the initial migration rather than added later.
-- **`foreign_keys=ON`** is set per connection (§3); SQLite does not enforce foreign keys by default.
+- **`foreign_keys=ON`** — verified against Django 5.2.17 / SQLite 3.45.3 (C-DR-06): Django's SQLite backend enables this unconditionally on every connection regardless of `OPTIONS`; the explicit PRAGMA in §3's `init_command` is redundant but kept for documentation clarity. SQLite the engine does not enforce foreign keys by default; Django's wrapper is what closes that gap.
 - **Reference data** (the four `LeaveType` rows, BR-010 to BR-014) is loaded by a data migration, so a fresh clone plus `migrate` yields a working system.
 
 ---
@@ -607,6 +609,8 @@ The object guard is in the **service layer, not the view**, so it cannot be bypa
 
 **Multi-role resolution (FR-003).** Permissions are the union of the user's groups. The one exclusion is leave submission: it requires `EMPLOYEE` group membership *and* an `Employee` profile. HR Administrator and System Administrator accounts are provisioned without `EMPLOYEE` membership, which is how requirements §2.1 and §8.1 ("Leave submission by HR Administrators and System Administrators" is out of scope) are enforced structurally rather than by a conditional.
 
+**Group-assignment convention (C-DR-05).** Manager users hold **both** `EMPLOYEE` and `MANAGER` — a Manager retains every Employee capability, including submitting their own leave, per R-02 and A-06. HR Administrator and System Administrator users hold **neither** `EMPLOYEE` nor `MANAGER`; this is what makes the "requires `EMPLOYEE` group membership" rule above sufficient, on its own, to keep leave submission out of scope for those two roles.
+
 ### 8.2 Validation placement
 
 One authoritative location per rule. Forms may pre-validate for usability, but the service layer always re-validates — a rule enforced only in a form is treated as unenforced.
@@ -630,7 +634,7 @@ Neither is ever updated or deleted. Visibility (FR-081) is guarded by `assert_ca
 |---|---|
 | BR-010 to BR-014 | `LeaveType` seed data migration; `requires_balance` flag (AD-14) |
 | BR-015 | Absence of grade/service/location fields on `Employee` |
-| BR-016, BR-019 | `leave_year` fields; `same_leave_year()` guard (AD-15) |
+| BR-016, BR-019 | `leave_year` fields; `same_leave_year()` guard (AD-15); **(C-DR-03)** `leaverequests.services.validate_submission` additionally rejects a request whose derived `leave_year` does not equal `administration.services.current_leave_year()` — closes the gap where a request could target a leave year with no `LeaveBalance` row |
 | BR-017, BR-018 | No carry-forward or encashment code exists |
 | BR-100 | `DateField` only — no time component |
 | BR-101, BR-102 | `core.domain.count_working_days` |

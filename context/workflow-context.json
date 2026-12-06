@@ -1,0 +1,25 @@
+{
+  "project": "Employee Leave Management System (ELMS)",
+  "branch": "feature/foundation-access-management",
+  "target_branch": "master",
+  "phases": [
+    { "id": 1, "name": "requirements",    "artifact": "docs/requirements.md",   "status": "done" },
+    { "id": 2, "name": "architecture",    "artifact": "docs/architecture.md",   "status": "done" },
+    { "id": 3, "name": "design-review",   "artifact": "docs/design-review.md",  "status": "done" },
+    { "id": 4, "name": "planning",        "artifact": "docs/impl-plan.md",      "status": "done" },
+    { "id": 5, "name": "jira-planning",   "artifact": "docs/jira-backlog.md",   "status": "done" },
+    { "id": 6, "name": "implementation",  "artifact": "source code",            "status": "in-progress" },
+    { "id": 7, "name": "testing",         "artifact": "python manage.py test",  "status": "pending" },
+    { "id": 8, "name": "verification",    "artifact": "docs/verification.md",   "status": "done" },
+    { "id": 9, "name": "pull-request",    "artifact": "GitHub PR",              "status": "pending" }
+  ],
+  "stories": [
+    { "id": 1, "name": "Foundation & Access Management", "status": "done" },
+    { "id": 2, "name": "Leave Rules & Balance Management", "status": "in-progress" },
+    { "id": 3, "name": "Leave Request Lifecycle", "status": "in-progress" },
+    { "id": 4, "name": "Manager Approval", "status": "pending" },
+    { "id": 5, "name": "Notifications & Audit Trail", "status": "pending" },
+    { "id": 6, "name": "Reporting", "status": "pending" }
+  ],
+  "note": "Statuses are a starting point; /run-sdlc-workflow re-derives them from the repo and docs/verification.md before trusting them."
+}

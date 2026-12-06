@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}New Leave Request – ELMS{% endblock %}
+{% block content %}
+<h1>New Leave Request</h1>
+<form method="post">
+{% csrf_token %}
+{{ form.as_p }}
+<button type="submit" class="btn">Submit</button>
+</form>
+{% if preview %}
+<p>Preview: {{ preview.calendar_days }} calendar day(s), {{ preview.working_days }} working day(s).</p>
+{% endif %}
+<p><a href="{% url 'leaverequests:list' %}">Back to my requests</a></p>
+{% endblock %}
